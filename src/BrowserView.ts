@@ -23,18 +23,19 @@ interface SavedTabs {
 function parseState(state: unknown): SavedTabs | null {
 	const s = state as { tabs?: unknown; active?: unknown; url?: unknown } | null;
 	if (Array.isArray(s?.tabs)) {
-		const tabs = (s.tabs as Partial<SavedTab>[])
-			.filter((t) => typeof t?.url === 'string')
-			.map((t) => ({
-				url: t.url!,
-				title: typeof t.title === 'string' ? t.title : '',
-				zoom: typeof t.zoom === 'number' && t.zoom > 0 ? t.zoom : 1,
-				theme: THEMES.includes(t.theme as WebsiteTheme) ? t.theme : null,
-				pinned: t.pinned === true,
-			}))
-			// Pinned tabs come first.
-			.sort((a, b) => Number(b.pinned) - Number(a.pinned));
-		if (tabs.length) return { tabs, active: typeof s.active === 'number' ? s.active : 0 };
+		const saved = s.tabs as Partial<SavedTab>[];
+		const activeTab = saved[typeof s.active === 'number' ? s.active : 0];
+		const valid = saved.filter((t) => typeof t?.url === 'string');
+		// Pinned tabs come first; keep the original object order so the active tab can be found again.
+		const order = [...valid].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true));
+		const tabs = order.map((t) => ({
+			url: t.url!,
+			title: typeof t.title === 'string' ? t.title : '',
+			zoom: typeof t.zoom === 'number' && t.zoom > 0 ? t.zoom : 1,
+			theme: THEMES.includes(t.theme as WebsiteTheme) ? t.theme : null,
+			pinned: t.pinned === true,
+		}));
+		if (tabs.length) return { tabs, active: Math.max(order.indexOf(activeTab!), 0) };
 	}
 	// State saved by earlier versions: a single URL.
 	if (typeof s?.url === 'string') return { tabs: [{ url: s.url, title: '' }], active: 0 };
@@ -442,7 +443,7 @@ export class BrowserView extends ItemView {
 	private restore(saved: SavedTabs, force = false) {
 		// Obsidian can pass back the state it already has; do not reload every page for that.
 		const same =
-			saved.tabs.length === this.tabs.length && saved.tabs.every((t, i) => t.url === this.tabs[i]!.url);
+			saved.tabs.length === this.tabs.length && saved.tabs.every((t, i) => t.url === this.tabs[i]!.url && !!t.pinned === this.tabs[i]!.pinned);
 		if (same && !force) return;
 		for (const tab of this.tabs) tab.destroy();
 		this.tabs = [];
